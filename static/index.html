@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Code Execution Engine</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-top: 0;
+        }
+        /* Navbar style tabs */
+        .navbar {
+            display: flex;
+            background-color: #f8f9fa;
+            border-bottom: 1px solid #ddd;
+            margin-bottom: 20px;
+            padding: 0;
+        }
+        .nav-link {
+            padding: 12px 20px;
+            text-decoration: none;
+            color: #007bff;
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 16px;
+            transition: 0.3s;
+        }
+        .nav-link:hover {
+            background-color: #e9ecef;
+        }
+        .nav-link.active {
+            background-color: #007bff;
+            color: white;
+            border-radius: 4px 4px 0 0;
+        }
+        /* Tab content */
+        .tab-content {
+            display: none;
+        }
+        .tab-content.active {
+            display: block;
+        }
+        /* Forms and results */
+        form {
+            margin-bottom: 30px;
+            padding: 15px;
+            background: #fafafa;
+            border-radius: 5px;
+        }
+        label {
+            display: block;
+            margin-top: 10px;
+            font-weight: bold;
+        }
+        input, textarea, select {
+            width: 100%;
+            padding: 8px;
+            margin-top: 5px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        textarea {
+            font-family: monospace;
+            height: 150px;
+        }
+        button[type="submit"], .fetch-btn {
+            margin-top: 15px;
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        button[type="submit"]:hover, .fetch-btn:hover {
+            background: #0056b3;
+        }
+        .result {
+            margin-top: 10px;
+            padding: 10px;
+            background: #e9ecef;
+            border-radius: 4px;
+            white-space: pre-wrap;
+        }
+        .submission-list {
+            max-height: 300px;
+            overflow-y: auto;
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .submission-item {
+            border-bottom: 1px solid #dee2e6;
+            padding: 8px;
+        }
+        .submission-item:last-child {
+            border-bottom: none;
+        }
+        .accepted { color: green; font-weight: bold; }
+        .wrong { color: red; }
+        .pending { color: orange; }
+        .error { color: darkred; }
+        .search-section {
+            background: #f8f9fa;
+            padding: 10px;
+            margin-bottom: 20px;
+            border-radius: 5px;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>Code Execution Engine</h1>
+
+    <!-- Navbar -->
+    <div class="navbar">
+        <button class="nav-link active" data-tab="create">Create Problem</button>
+        <button class="nav-link" data-tab="submit">Submit Solution</button>
+        <button class="nav-link" data-tab="view">View Submissions</button>
+    </div>
+
+    <!-- Tab Content: Create Problem -->
+    <div id="createTab" class="tab-content active">
+        <form id="createProblemForm">
+            <label>Title:</label>
+            <input type="text" id="title" required>
+            <label>Description:</label>
+            <textarea id="description" rows="3"></textarea>
+            <label>Time Limit (ms):</label>
+            <input type="number" id="time_limit_ms" value="2000">
+            <label>Memory Limit (MB):</label>
+            <input type="number" id="memory_limit_mb" value="256">
+            <label>Test Cases (JSON array):</label>
+            <textarea id="testcases" rows="5">[
+  {
+    "input_data": " ",
+    "expected_output": "4",
+    "is_sample": false,
+    "order": 0
+  }
+]</textarea>
+            <button type="submit">Create Problem</button>
+        </form>
+        <div id="createProblemResult" class="result"></div>
+    </div>
+
+    <!-- Tab Content: Submit Solution -->
+    <div id="submitTab" class="tab-content">
+        <form id="submitForm">
+            <label>User ID:</label>
+            <input type="text" id="user_id" required>
+            <label>Problem ID:</label>
+            <input type="number" id="problem_id" required>
+            <label>Language:</label>
+            <select id="language">
+                <option value="python">Python</option>
+                <option value="c">C</option>
+                <option value="cpp">C++</option>
+            </select>
+            <label>Code:</label>
+            <textarea id="code" placeholder="Write your code here..."></textarea>
+            <button type="submit">Submit</button>
+        </form>
+        <div id="submitResult" class="result"></div>
+    </div>
+
+    <!-- Tab Content: View Submissions -->
+    <div id="viewTab" class="tab-content">
+        <div class="search-section">
+            <h3>Search by Submission ID</h3>
+            <label>Submission ID:</label>
+            <input type="number" id="submissionId" placeholder="Enter submission ID">
+            <button class="fetch-btn" onclick="fetchSubmissionById()">Fetch Submission</button>
+            <div id="singleSubmissionResult" class="result" style="margin-top: 10px;"></div>
+        </div>
+        <div class="search-section">
+            <h3>Search by User ID</h3>
+            <label>User ID:</label>
+            <input type="text" id="userId" placeholder="Enter user ID">
+            <button class="fetch-btn" onclick="fetchSubmissionsByUser()">Fetch</button>
+        </div>
+        <div class="search-section">
+            <h3>Search by Problem ID</h3>
+            <label>Problem ID:</label>
+            <input type="number" id="problemId" placeholder="Enter problem ID">
+            <button class="fetch-btn" onclick="fetchSubmissionsByProblem()">Fetch</button>
+        </div>
+        <div id="submissionsList" class="submission-list"></div>
+    </div>
+</div>
+
+<script>
+    const API_BASE = '';  // same origin
+
+    // Tab switching using data-tab
+    document.querySelectorAll('.nav-link').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tabId = btn.getAttribute('data-tab');
+            // Update active class on buttons
+            document.querySelectorAll('.nav-link').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            // Show selected tab content
+            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+            document.getElementById(`${tabId}Tab`).classList.add('active');
+        });
+    });
+
+    // Helper to make API requests
+    async function apiCall(endpoint, method, body) {
+        const options = {
+            method: method,
+            headers: { 'Content-Type': 'application/json' }
+        };
+        if (body) options.body = JSON.stringify(body);
+        const response = await fetch(`${API_BASE}${endpoint}`, options);
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.detail || 'API error');
+        }
+        return response.json();
+    }
+
+    // Create Problem
+    document.getElementById('createProblemForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const title = document.getElementById('title').value;
+        const description = document.getElementById('description').value;
+        const time_limit_ms = parseInt(document.getElementById('time_limit_ms').value);
+        const memory_limit_mb = parseInt(document.getElementById('memory_limit_mb').value);
+        let testcases;
+        try {
+            testcases = JSON.parse(document.getElementById('testcases').value);
+        } catch (err) {
+            document.getElementById('createProblemResult').innerHTML = `<span style="color:red">Invalid test cases JSON: ${err.message}</span>`;
+            return;
+        }
+        const payload = { title, description, time_limit_ms, memory_limit_mb, testcases };
+        try {
+            const result = await apiCall('/problems/', 'POST', payload);
+            document.getElementById('createProblemResult').innerHTML = `<span style="color:green">Problem created with ID: ${result.id}</span>`;
+        } catch (err) {
+            document.getElementById('createProblemResult').innerHTML = `<span style="color:red">Error: ${err.message}</span>`;
+        }
+    });
+
+    // Submit Solution
+    document.getElementById('submitForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const user_id = document.getElementById('user_id').value;
+        const problem_id = parseInt(document.getElementById('problem_id').value);
+        const language = document.getElementById('language').value;
+        const code = document.getElementById('code').value;
+        const payload = { user_id, problem_id, language, code };
+        try {
+            const result = await apiCall('/submit/', 'POST', payload);
+            document.getElementById('submitResult').innerHTML = `<span style="color:green">Submission queued with ID: ${result.id}. Status: ${result.status}</span>`;
+            document.getElementById('code').value = ''; // optional clear
+        } catch (err) {
+            document.getElementById('submitResult').innerHTML = `<span style="color:red">Error: ${err.message}</span>`;
+        }
+    });
+
+    // Fetch a single submission by ID
+    async function fetchSubmissionById() {
+        const submissionId = document.getElementById('submissionId').value;
+        if (!submissionId) {
+            alert('Please enter a Submission ID');
+            return;
+        }
+        try {
+            const data = await apiCall(`/submissions/${submissionId}`, 'GET');
+            // Display single submission nicely
+            displaySingleSubmission(data);
+        } catch (err) {
+            document.getElementById('singleSubmissionResult').innerHTML = `<span style="color:red">Error: ${err.message}</span>`;
+        }
+    }
+
+    function displaySingleSubmission(sub) {
+        let statusClass = '';
+        if (sub.result === 'ACCEPTED') statusClass = 'accepted';
+        else if (sub.result === 'WRONG_ANSWER') statusClass = 'wrong';
+        else if (sub.status === 'QUEUED' || sub.status === 'EXECUTING') statusClass = 'pending';
+        else statusClass = 'error';
+        const html = `<div class="submission-item">
+                        <strong>ID:</strong> ${sub.id} |
+                        <strong>User:</strong> ${sub.user_id} |
+                        <strong>Problem:</strong> ${sub.problem_id} |
+                        <strong>Language:</strong> ${sub.language} |
+                        <strong>Status:</strong> ${sub.status} |
+                        <strong>Result:</strong> <span class="${statusClass}">${sub.result || 'N/A'}</span><br>
+                        <strong>Time:</strong> ${sub.execution_time_ms || '?'} ms |
+                        <strong>Memory:</strong> ${sub.memory_used_kb ? (sub.memory_used_kb/1024).toFixed(2) : '?'} MB<br>
+                        <strong>Error:</strong> ${sub.error_message || 'None'}
+                     </div>`;
+        document.getElementById('singleSubmissionResult').innerHTML = html;
+    }
+
+    // Fetch Submissions by User
+    async function fetchSubmissionsByUser() {
+        const userId = document.getElementById('userId').value;
+        if (!userId) {
+            alert('Please enter a User ID');
+            return;
+        }
+        try {
+            const data = await apiCall(`/submissions/user/${userId}`, 'GET');
+            displaySubmissions(data);
+        } catch (err) {
+            document.getElementById('submissionsList').innerHTML = `<span style="color:red">Error: ${err.message}</span>`;
+        }
+    }
+
+    // Fetch Submissions by Problem
+    async function fetchSubmissionsByProblem() {
+        const problemId = document.getElementById('problemId').value;
+        if (!problemId) {
+            alert('Please enter a Problem ID');
+            return;
+        }
+        try {
+            const data = await apiCall(`/submissions/problem/${problemId}`, 'GET');
+            displaySubmissions(data);
+        } catch (err) {
+            document.getElementById('submissionsList').innerHTML = `<span style="color:red">Error: ${err.message}</span>`;
+        }
+    }
+
+    function displaySubmissions(submissions) {
+        if (!submissions.length) {
+            document.getElementById('submissionsList').innerHTML = '<span>No submissions found.</span>';
+            return;
+        }
+        let html = '';
+        for (const sub of submissions) {
+            let statusClass = '';
+            if (sub.result === 'ACCEPTED') statusClass = 'accepted';
+            else if (sub.result === 'WRONG_ANSWER') statusClass = 'wrong';
+            else if (sub.status === 'QUEUED' || sub.status === 'EXECUTING') statusClass = 'pending';
+            else statusClass = 'error';
+            html += `<div class="submission-item">
+                        <strong>ID:</strong> ${sub.id} |
+                        <strong>User:</strong> ${sub.user_id} |
+                        <strong>Problem:</strong> ${sub.problem_id} |
+                        <strong>Language:</strong> ${sub.language} |
+                        <strong>Status:</strong> ${sub.status} |
+                        <strong>Result:</strong> <span class="${statusClass}">${sub.result || 'N/A'}</span><br>
+                        <strong>Time:</strong> ${sub.execution_time_ms || '?'} ms |
+                        <strong>Memory:</strong> ${sub.memory_used_kb ? (sub.memory_used_kb/1024).toFixed(2) : '?'} MB<br>
+                        <strong>Error:</strong> ${sub.error_message || 'None'}
+                     </div>`;
+        }
+        document.getElementById('submissionsList').innerHTML = html;
+    }
+</script>
+</body>
+</html>
