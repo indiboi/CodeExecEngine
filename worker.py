@@ -1,9 +1,13 @@
+#!/usr/bin/env python3
+"""
+Code Execution Worker for Code Execution Engine.
+Processes submissions from SQS, runs code in Docker containers with resource limits.
+"""
 import os
 import sys
 import json
 import time
 import tempfile
-import signal
 from pathlib import Path
 from dotenv import load_dotenv
 import boto3
@@ -14,6 +18,9 @@ from contextlib import contextmanager
 
 load_dotenv()
 
+# ------------------------------------------------------------------
+# Configuration
+# ------------------------------------------------------------------
 SQS_QUEUE_URL = os.getenv('SQS_QUEUE_URL')
 AWS_REGION = os.getenv('AWS_DEFAULT_REGION', 'us-east-1')
 DB_PARAMS = {
@@ -26,8 +33,10 @@ DB_PARAMS = {
 
 print(f"[DEBUG] DB_PARAMS: host={DB_PARAMS['host']}, db={DB_PARAMS['dbname']}, user={DB_PARAMS['user']}")
 
+# Docker client
 docker_client = docker.from_env()
 
+# SQS client
 sqs = boto3.client(
     'sqs',
     region_name=AWS_REGION,
@@ -35,6 +44,7 @@ sqs = boto3.client(
     aws_secret_access_key=os.getenv('AWS_SECRET_ACCESS_KEY')
 )
 
+# Language configurations
 LANG_CONFIG = {
     'python': {
         'image': 'python:3.10-slim',
@@ -56,6 +66,9 @@ LANG_CONFIG = {
     }
 }
 
+# ------------------------------------------------------------------
+# Database helpers
+# ------------------------------------------------------------------
 def get_db_connection():
     return psycopg2.connect(**DB_PARAMS, cursor_factory=RealDictCursor)
 
@@ -108,8 +121,14 @@ def update_submission_status(submission_id, status, result=None,
                   error_message, submission_id))
             conn.commit()
 
+# ------------------------------------------------------------------
+# Docker execution helpers
+# ------------------------------------------------------------------
 def run_in_container(language, code, input_data, time_limit_ms, memory_limit_mb):
-    # Returns (stdout, stderr, exit_code, time_used_ms, memory_used_kb)
+    """
+    Run the given code in a Docker container with resource limits.
+    Returns (stdout, stderr, exit_code, time_used_ms, memory_used_kb)
+    """
     print(f"[DEBUG] run_in_container: language={language}, code_len={len(code)}, input_len={len(input_data)}")
     config = LANG_CONFIG[language]
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -135,6 +154,7 @@ def run_in_container(language, code, input_data, time_limit_ms, memory_limit_mb)
             input_file = None
             print("[DEBUG] No input data provided")
 
+        # ----- Compilation (if needed) -----
         if config['compile_cmd']:
             print(f"[DEBUG] Compiling with command: {config['compile_cmd']}")
             compile_container = docker_client.containers.run(
@@ -154,18 +174,28 @@ def run_in_container(language, code, input_data, time_limit_ms, memory_limit_mb)
             logs = compile_container.logs(stdout=True, stderr=True).decode()
             compile_container.remove()
             if exit_code != 0:
-                # Compilation error
                 print(f"[DEBUG] Compilation error: {logs}")
                 return None, logs, exit_code, 0, 0
             print("[DEBUG] Compilation successful")
 
-        print(f"[DEBUG] Running with command: {config['cmd']}")
+        # ----- Run the code with input redirection if needed -----
+        # Determine the command to run, using shell redirection if input exists
+        if input_file:
+            # Use shell to redirect stdin from input.txt
+            if language == 'python':
+                run_cmd = ['sh', '-c', 'python solution.py < input.txt']
+            else:  # c or cpp
+                run_cmd = ['sh', '-c', './solution < input.txt']
+            print(f"[DEBUG] Running with input redirection: {run_cmd}")
+        else:
+            run_cmd = config['cmd']
+            print(f"[DEBUG] Running without input: {run_cmd}")
+
         run_container = docker_client.containers.run(
             config['image'],
-            command=config['cmd'],
+            command=run_cmd,
             volumes={tmpdir: {'bind': '/app', 'mode': 'ro'}},
             working_dir='/app',
-            stdin_open=True,
             detach=True,
             mem_limit=f"{memory_limit_mb}m",
             nano_cpus=int(0.5 * 1e9),
@@ -173,14 +203,6 @@ def run_in_container(language, code, input_data, time_limit_ms, memory_limit_mb)
             pids_limit=100
         )
         print("[DEBUG] Run container started")
-
-        # Feed input to stdin if provided
-        if input_file:
-            print("[DEBUG] Feeding input to stdin")
-            with open(input_file, 'rb') as f:
-                run_container.stdin.write(f.read())
-                run_container.stdin.close()
-            print("[DEBUG] Input fed")
 
         # Wait for completion with timeout
         timeout_seconds = time_limit_ms / 1000.0
@@ -190,7 +212,6 @@ def run_in_container(language, code, input_data, time_limit_ms, memory_limit_mb)
             exit_code = result['StatusCode']
             print(f"[DEBUG] Container finished with exit code {exit_code}")
         except docker.errors.APIError as e:
-            # Timeout or other API error
             print(f"[DEBUG] Container timed out or error: {e}")
             run_container.kill()
             run_container.remove()
@@ -206,10 +227,10 @@ def run_in_container(language, code, input_data, time_limit_ms, memory_limit_mb)
         stderr = run_container.logs(stderr=True).decode()
         print(f"[DEBUG] stdout length: {len(stdout)}, stderr length: {len(stderr)}")
 
-        # Get memory usage (peak from stats, approximate)
+        # Get memory usage
         try:
             stats = run_container.stats(stream=False)
-            memory_used = stats['memory_stats']['usage'] / 1024
+            memory_used = stats['memory_stats']['usage'] / 1024  # KB
             print(f"[DEBUG] Memory used: {memory_used:.2f} KB")
         except:
             memory_used = 0
@@ -218,6 +239,9 @@ def run_in_container(language, code, input_data, time_limit_ms, memory_limit_mb)
         run_container.remove()
         return stdout, stderr, exit_code, time_limit_ms, memory_used
 
+# ------------------------------------------------------------------
+# Submission processing
+# ------------------------------------------------------------------
 def process_submission(submission):
     submission_id = submission['id']
     language = submission['language']
@@ -228,7 +252,6 @@ def process_submission(submission):
 
     print(f"[DEBUG] process_submission: id={submission_id}, lang={language}, prob={problem_id}")
 
-    # Validate language
     if language not in LANG_CONFIG:
         print(f"[DEBUG] Unsupported language: {language}")
         update_submission_status(submission_id, 'DONE', 'INTERNAL_ERROR',
@@ -242,7 +265,7 @@ def process_submission(submission):
                                  error_message="No testcases found")
         return
 
-    overall_result = 'ACCEPTED'  
+    overall_result = 'ACCEPTED'
     execution_time_total = 0
     memory_peak = 0
     error_message = None
@@ -281,15 +304,23 @@ def process_submission(submission):
     print(f"[DEBUG] Final result: {overall_result}")
     update_submission_status(
         submission_id,
-        'DONE', 
-        overall_result,         
+        'DONE',
+        overall_result,
         execution_time_total,
         memory_peak,
         error_message
     )
     print(f"[DEBUG] Submission {submission_id} updated")
 
+# ------------------------------------------------------------------
+# Main worker loop
+# ------------------------------------------------------------------
 def main():
+    print("=== Code Execution Worker Starting ===")
+    print(f"[DEBUG] SQS Queue URL: {SQS_QUEUE_URL}")
+    print(f"[DEBUG] AWS Region: {AWS_REGION}")
+    print(f"[DEBUG] Database: {DB_PARAMS['host']}:{DB_PARAMS['port']}/{DB_PARAMS['dbname']}")
+
     try:
         with db_connection() as conn:
             with conn.cursor() as cur:
@@ -323,7 +354,6 @@ def main():
                     continue
 
                 print(f"[DEBUG] Processing submission {submission_id}")
-
                 submission = fetch_submission(submission_id)
                 if not submission:
                     print(f"[DEBUG] Submission {submission_id} not found, deleting message")

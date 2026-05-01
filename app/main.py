@@ -60,6 +60,18 @@ async def create_problem(
 
     return problem
 
+# Add this to your FastAPI backend
+@app.get("/problems/{problem_id}", response_model=schemas.ProblemResponse)
+async def get_problem(
+    problem_id: int, 
+    db: AsyncSession = Depends(get_db)
+):
+    problem = await db.get(models.Problem, problem_id)
+    if not problem:
+        raise HTTPException(status_code=404, detail="Problem not found")
+    return problem
+
+
 
 # Submission endpoints
 @app.post("/submit/", response_model=schemas.SubmissionResponse, status_code=status.HTTP_202_ACCEPTED)

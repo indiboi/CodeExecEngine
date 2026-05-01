@@ -98,6 +98,15 @@
             border-radius: 4px;
             white-space: pre-wrap;
         }
+        /* Problem Detail Display */
+        #problemDisplay {
+            display: none;
+            background: #fff3cd;
+            border-left: 5px solid #ffc107;
+            padding: 15px;
+            margin-bottom: 20px;
+            border-radius: 4px;
+        }
         .submission-list {
             max-height: 300px;
             overflow-y: auto;
@@ -128,14 +137,12 @@
 <div class="container">
     <h1>Code Execution Engine</h1>
 
-    <!-- Navbar -->
     <div class="navbar">
         <button class="nav-link active" data-tab="create">Create Problem</button>
         <button class="nav-link" data-tab="submit">Submit Solution</button>
         <button class="nav-link" data-tab="view">View Submissions</button>
     </div>
 
-    <!-- Tab Content: Create Problem -->
     <div id="createTab" class="tab-content active">
         <form id="createProblemForm">
             <label>Title:</label>
@@ -160,13 +167,23 @@
         <div id="createProblemResult" class="result"></div>
     </div>
 
-    <!-- Tab Content: Submit Solution -->
     <div id="submitTab" class="tab-content">
+        <div id="problemDisplay">
+            <h2 id="displayTitle" style="margin-top:0; color:#856404;"></h2>
+            <div id="displayDescription" style="white-space: pre-wrap; margin-bottom: 10px;"></div>
+            <small id="displayLimits" style="font-weight: bold; color: #666;"></small>
+        </div>
+
         <form id="submitForm">
             <label>User ID:</label>
             <input type="text" id="user_id" required>
+            
             <label>Problem ID:</label>
-            <input type="number" id="problem_id" required>
+            <div style="display: flex; gap: 10px;">
+                <input type="number" id="problem_id" required>
+                <button type="button" class="fetch-btn" style="margin-top: 5px;" onclick="fetchProblemDetails()">Load Problem</button>
+            </div>
+
             <label>Language:</label>
             <select id="language">
                 <option value="python">Python</option>
@@ -180,7 +197,6 @@
         <div id="submitResult" class="result"></div>
     </div>
 
-    <!-- Tab Content: View Submissions -->
     <div id="viewTab" class="tab-content">
         <div class="search-section">
             <h3>Search by Submission ID</h3>
@@ -208,14 +224,12 @@
 <script>
     const API_BASE = '';  // same origin
 
-    // Tab switching using data-tab
+    // Tab switching logic
     document.querySelectorAll('.nav-link').forEach(btn => {
         btn.addEventListener('click', () => {
             const tabId = btn.getAttribute('data-tab');
-            // Update active class on buttons
             document.querySelectorAll('.nav-link').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
-            // Show selected tab content
             document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
             document.getElementById(`${tabId}Tab`).classList.add('active');
         });
@@ -234,6 +248,31 @@
             throw new Error(error.detail || 'API error');
         }
         return response.json();
+    }
+
+    // NEW: Fetch Problem Details for the Submit Tab
+    async function fetchProblemDetails() {
+        const problemId = document.getElementById('problem_id').value;
+        const displayArea = document.getElementById('problemDisplay');
+        
+        if (!problemId) {
+            alert('Please enter a Problem ID first');
+            return;
+        }
+
+        try {
+            const problem = await apiCall(`/problems/${problemId}`, 'GET');
+            
+            document.getElementById('displayTitle').innerText = problem.title;
+            document.getElementById('displayDescription').innerText = problem.description;
+            document.getElementById('displayLimits').innerText = 
+                `Limits: ${problem.time_limit_ms}ms | ${problem.memory_limit_mb}MB`;
+            
+            displayArea.style.display = 'block';
+        } catch (err) {
+            displayArea.style.display = 'none';
+            alert('Could not find problem: ' + err.message);
+        }
     }
 
     // Create Problem
@@ -270,7 +309,7 @@
         try {
             const result = await apiCall('/submit/', 'POST', payload);
             document.getElementById('submitResult').innerHTML = `<span style="color:green">Submission queued with ID: ${result.id}. Status: ${result.status}</span>`;
-            document.getElementById('code').value = ''; // optional clear
+            document.getElementById('code').value = ''; 
         } catch (err) {
             document.getElementById('submitResult').innerHTML = `<span style="color:red">Error: ${err.message}</span>`;
         }
@@ -285,7 +324,6 @@
         }
         try {
             const data = await apiCall(`/submissions/${submissionId}`, 'GET');
-            // Display single submission nicely
             displaySingleSubmission(data);
         } catch (err) {
             document.getElementById('singleSubmissionResult').innerHTML = `<span style="color:red">Error: ${err.message}</span>`;
@@ -308,7 +346,7 @@
                         <strong>Time:</strong> ${sub.execution_time_ms || '?'} ms |
                         <strong>Memory:</strong> ${sub.memory_used_kb ? (sub.memory_used_kb/1024).toFixed(2) : '?'} MB<br>
                         <strong>Error:</strong> ${sub.error_message || 'None'}
-                     </div>`;
+                      </div>`;
         document.getElementById('singleSubmissionResult').innerHTML = html;
     }
 
@@ -364,7 +402,7 @@
                         <strong>Time:</strong> ${sub.execution_time_ms || '?'} ms |
                         <strong>Memory:</strong> ${sub.memory_used_kb ? (sub.memory_used_kb/1024).toFixed(2) : '?'} MB<br>
                         <strong>Error:</strong> ${sub.error_message || 'None'}
-                     </div>`;
+                      </div>`;
         }
         document.getElementById('submissionsList').innerHTML = html;
     }
